@@ -895,7 +895,7 @@ private fun SettingsContent(ui: MainViewModel.UiState, vm: MainViewModel) {
                 vm.checkAppUpdate()
             }.padding(vertical = 4.dp)
         )
-        Text("当前版本 ${BuildVersion.Name} · 点击检查车机 App 新版本",
+        Text("当前版本 ${BuildVersion.Name} · 更新源 ${BuildVersion.ReleaseRepo}",
             color = TextMuted, fontSize = 18.sp)
 
         // Voluntary support. No payment SDK, no order state and no feature

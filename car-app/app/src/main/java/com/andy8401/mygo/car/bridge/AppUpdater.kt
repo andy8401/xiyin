@@ -17,10 +17,10 @@ import java.net.URL
  * App self-update helper.
  *
  * The car build is sideloaded, so there is no store API. This checks the
- * fork's GitHub *release* (not its source archive), compares the tag with the
- * app's own versionName, downloads the arm64 APK asset and hands it to the
- * system installer. No feature is gated and nothing is installed without the
- * user's explicit "download and install" tap.
+ * release repository's GitHub *release* (not the source fork), compares the
+ * tag with the app's own versionName, downloads the APK asset and hands it to
+ * the system installer. No feature is gated and nothing is installed without
+ * the user's explicit "download and install" tap.
  */
 object AppUpdater {
 

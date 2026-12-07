@@ -19,4 +19,14 @@ object BuildVersion {
     const val UpstreamRepo = "egoist/mygo-music"
     const val ForkRepo = "andy8401/mygo-music"
     const val License = "AGPL-3.0"
+
+    /**
+     * Where the signed car APK releases are actually published.
+     *
+     * This is NOT [ForkRepo]: the fork only carries the source tree and has no
+     * releases at all, so asking GitHub for its "latest release" returns 404
+     * and the UI wrongly claims the update source has never published. The
+     * All 0.1.x releases live in `andy8401/xiyin`.
+     */
+    const val ReleaseRepo = "andy8401/xiyin"
 }

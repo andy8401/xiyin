@@ -1430,11 +1430,11 @@ class MainViewModel : ViewModel() {
         )
     }
 
-    /** Check the fork's GitHub release for a newer car APK. */
+    /** Check the release repository (BuildVersion.ReleaseRepo) for a newer car APK. */
     fun checkAppUpdate() = guarded.launch {
         if (_ui.value.appUpdateChecking) return@launch
         _ui.value = _ui.value.copy(appUpdateChecking = true)
-        val result = AppUpdater.check(BuildVersion.ForkRepo)
+        val result = AppUpdater.check(BuildVersion.ReleaseRepo)
         val release = result.getOrNull()
         val failure = result.exceptionOrNull()
         _ui.value = _ui.value.copy(
@@ -1452,7 +1452,7 @@ class MainViewModel : ViewModel() {
             },
             message = when {
                 failure != null -> "检查更新失败：${failure.message ?: "网络错误"}"
-                release == null -> "更新源尚未发布版本"
+                release == null -> "更新源 ${BuildVersion.ReleaseRepo} 尚未发布版本"
                 release.apkUrl.isBlank() -> "发现新版本 ${release.version}，但未附带 APK"
                 !AppUpdater.isNewer(release.version, BuildVersion.Name) ->
                     "已是最新版本（${BuildVersion.Name}）"
