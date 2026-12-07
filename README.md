@@ -11,16 +11,6 @@
 
 ---
 
-## 当前发布
-
-| 版本 | 说明 |
-|---|---|
-| **v0.1.2** | [Release 页面](https://github.com/andy8401/xiyin/releases/tag/v0.1.2) · [下载 APK](https://github.com/andy8401/xiyin/releases/download/v0.1.2/xiyin-release-v0.1.2.apk) · `versionCode=3` · `versionName=0.1.2` |
-
-- 修复车机端“无法检验签名”：APK 同时带 **v1（JAR）+ v2 + v3** 签名，兼容只认 v1 的车机 ROM；证书不变、非 debug。
-- APK SHA-256：`96b30256c2a4138eb6f2e4247a9d29c14c7b94c3786f4d728ee1d7f9409c3866`
-- 签名核验命令：`apksigner verify --verbose --min-sdk-version 18 <apk>`。默认按 `minSdk=24` 核验不会列出 v1，属误判。
-
 ## 当前状态
 
 仓库包含**完整可构建的车机底座**（原 MyGo Car 阶段 A–K 的全部成果）：
