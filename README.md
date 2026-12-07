@@ -7,7 +7,7 @@
 音乐、播客、有声书、电台共用一个插件体系、一个播放器、一套 MUSE 界面，
 并在这个底座上叠加语音控制与离线缓存。
 
-上游：[andy8401/mygo-music](https://github.com/andy8401/mygo-music) · AGPL-3.0 衍生作品
+上游：[egoist/mygo-music](https://github.com/egoist/mygo-music) · AGPL-3.0 衍生作品
 
 ---
 
