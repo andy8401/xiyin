@@ -30,6 +30,7 @@ import com.andy8401.mygo.car.data.Track
 import com.andy8401.mygo.car.data.UiStateStore
 import com.andy8401.mygo.car.data.toFavorite
 import com.andy8401.mygo.car.player.PlaybackHolder
+import com.andy8401.mygo.car.player.PlaybackMetadataStore
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -387,6 +388,11 @@ class MainViewModel : ViewModel() {
                     currentPlayable = if (keepStation) _ui.value.currentPlayable
                         else now?.let { it.toFavorite(src) }
                 )
+                // MediaSession identity: the track event arrives after Go's
+                // Load(), so update the cache and patch the already-loaded
+                // MediaItem (title/artist/artwork) for the head unit.
+                PlaybackMetadataStore.update(now)
+                PlaybackMetadataStore.patchLoadedItem()
                 loadLyricsFor(player)
                 scheduleSessionSave()
             }

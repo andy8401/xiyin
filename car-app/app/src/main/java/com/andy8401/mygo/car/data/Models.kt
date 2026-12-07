@@ -445,6 +445,13 @@ object Json {
                     )
                 }
             } ?: emptyList()
+            // The "全部电台" entry (builtin=stations) expands 1200+ stations
+            // into one browse page and stalls the head-unit UI on every tap.
+            // It was removed from the bundled manifest, but GoBridge only
+            // unpacks assets on a fresh install and release builds install
+            // plugins from GitHub, so already-installed manifests still carry
+            // it. Filter here as well so no driver can reach that page.
+            val visibleNav = nav.filterNot { it.builtin.equals("stations", ignoreCase = true) }
             val settings = o.optJSONArray("settings")?.let { sa ->
                 (0 until sa.length()).mapNotNull { j -> sa.optJSONObject(j)?.optString("key", "")?.takeIf { it.isNotBlank() } }
             } ?: emptyList()
@@ -455,7 +462,7 @@ object Json {
                 playback = o.optString("playback", ""),
                 iconUrl = o.optString("icon", "").ifBlank { o.optString("iconUrl", "") },
                 settings = settings,
-                navigation = nav,
+                navigation = visibleNav,
                 canSignIn = o.optBoolean("signIn", false),
                 canAccount = o.optBoolean("account", false)
             )

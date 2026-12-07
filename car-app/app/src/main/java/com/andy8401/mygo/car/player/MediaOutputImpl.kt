@@ -67,6 +67,11 @@ class MediaOutputImpl(context: Context) : MediaOutput {
         // the last path segment, which then ends in the query, so the type must
         // be stated outright or the playlist is parsed as progressive audio.
         hlsMimeType(url)?.let { builder.setMimeType(it) }
+        // Fill MediaSession identity (title/artist/artwork) so the head unit
+        // recognises us as a media source. Metadata comes from the cache the
+        // UI fills on the "track" event -- never from a JNI call here, because
+        // Go holds b.mu during Load() and a callback would deadlock.
+        PlaybackMetadataStore.decorate(builder)
         // Log the shape only: cnradio stream URLs carry a short-lived key in
         // the query string, which should not end up in logcat.
         Log.i(TAG, "load " + url.substringBefore('?') + " mime=" + (hlsMimeType(url) ?: "auto"))

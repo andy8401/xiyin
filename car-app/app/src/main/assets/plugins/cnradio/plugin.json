@@ -65,7 +65,6 @@
   ],
   "navigation": [
     { "builtin": "home", "title": "收音机" },
-    { "builtin": "stations", "title": "全部电台" },
     { "title": "按地区", "page": "regions", "icon": "radio" },
     { "title": "按类型", "page": "categories", "icon": "star" },
     { "title": "节目回听", "page": "replay", "icon": "calendar" }

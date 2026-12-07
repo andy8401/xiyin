@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -47,8 +46,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.andy8401.mygo.car.data.LyricsText
 import com.andy8401.mygo.car.data.PlayerState
 import com.andy8401.mygo.car.data.Track
@@ -64,10 +66,40 @@ import com.andy8401.mygo.car.ui.CarColors.TextMuted
 import kotlinx.coroutines.delay
 
 /**
+ * Player type scale for the 2560×1440 design canvas.
+ *
+ * Material's default type scale (14–32sp) was written for a phone: on this
+ * canvas 1sp renders as roughly 1 physical pixel, so bodyLarge looked like a
+ * 16px caption from the driver's seat. Every player text is pinned to an
+ * explicit size here, with lineHeight set alongside it so tall glyphs are
+ * never clipped by the stock typography's smaller line box.
+ */
+private val TabText = TextStyle(fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold)
+private val TrackTitle = TextStyle(fontSize = 60.sp, lineHeight = 72.sp, fontWeight = FontWeight.Bold)
+private val TrackArtist = TextStyle(fontSize = 34.sp, lineHeight = 44.sp)
+private val TrackMeta = TextStyle(fontSize = 28.sp, lineHeight = 36.sp)
+private val ClockText = TextStyle(fontSize = 24.sp, lineHeight = 32.sp)
+private val QueueHeader = TextStyle(fontSize = 34.sp, lineHeight = 44.sp, fontWeight = FontWeight.SemiBold)
+private val QueueCount = TextStyle(fontSize = 26.sp, lineHeight = 34.sp)
+private val QueueTitle = TextStyle(fontSize = 28.sp, lineHeight = 36.sp)
+private val QueueSub = TextStyle(fontSize = 22.sp, lineHeight = 30.sp)
+private val ChipText = TextStyle(fontSize = 22.sp, lineHeight = 30.sp)
+private val LyricsCoverTitle = TextStyle(fontSize = 38.sp, lineHeight = 48.sp, fontWeight = FontWeight.Bold)
+private val LyricsCoverArtist = TextStyle(fontSize = 24.sp, lineHeight = 32.sp)
+private val LyricActive = TextStyle(fontSize = 52.sp, lineHeight = 64.sp, fontWeight = FontWeight.Bold)
+private val LyricIdle = TextStyle(fontSize = 36.sp, lineHeight = 48.sp)
+private val LyricTranslation = TextStyle(fontSize = 26.sp, lineHeight = 34.sp)
+private val Placeholder = TextStyle(fontSize = 36.sp, lineHeight = 46.sp)
+
+/**
  * MUSE player, laid out for a landscape head unit:
  *
- *  - 播放队列: large cover | track info, gold progress and transport | queue
- *  - 歌词:     small cover + lyrics on an espresso wash, minimal transport
+ *  - 播放队列: 520dp cover | track info + progress + transport | 560dp queue
+ *  - 歌词:     420dp cover + a centred 80%-width lyric column, minimal transport
+ *
+ * Both panes use the same explicit type scale above and the same order of
+ * cover size, so switching panes no longer jumps between a poster and a
+ * thumbnail.
  *
  * Both panes need the same two things the Go core deliberately does not own on
  * Android — the playback position (Media3 has it) and the lyrics (the plugin
@@ -113,8 +145,8 @@ private fun PaneSwitch(ui: MainViewModel.UiState, vm: MainViewModel) {
         ) {
             // Same voiceprint mark as the launcher and left rail, tinted to the
             // player's gold accent instead of the old MUSE wordmark.
-            VoiceprintMark(size = 36.dp, color = Gold)
-            Spacer(Modifier.width(24.dp))
+            VoiceprintMark(size = 48.dp, color = Gold)
+            Spacer(Modifier.width(32.dp))
             if (ui.settings.lyrics) {
                 PaneTab("歌词", ui.playerPane == MainViewModel.PlayerPane.LYRICS) {
                     vm.setPlayerPane(MainViewModel.PlayerPane.LYRICS)
@@ -130,15 +162,15 @@ private fun PaneSwitch(ui: MainViewModel.UiState, vm: MainViewModel) {
         // It is anchored to the horizontal centre of the whole player header
         // rather than being pushed to the far right by a weight spacer.
         Box(
-            Modifier.align(Alignment.Center).size(72.dp),
+            Modifier.align(Alignment.Center).size(92.dp),
             contentAlignment = Alignment.Center
         ) {
-            IconButton(onClick = { vm.closePlayer() }, modifier = Modifier.size(64.dp)) {
+            IconButton(onClick = { vm.closePlayer() }, modifier = Modifier.size(80.dp)) {
                 Icon(
                     Icons.Filled.KeyboardArrowDown,
                     contentDescription = "收起播放界面",
                     tint = Gold,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(56.dp)
                 )
             }
         }
@@ -150,12 +182,12 @@ private fun PaneTab(label: String, selected: Boolean, onClick: () -> Unit) {
     Text(
         label,
         color = if (selected) Gold else TextMuted,
-        style = MaterialTheme.typography.bodyLarge,
+        style = TabText,
         maxLines = 1,
         modifier = Modifier
-            .background(if (selected) SurfaceHigh else Background, RoundedCornerShape(18.dp))
+            .background(if (selected) SurfaceHigh else Background, RoundedCornerShape(22.dp))
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 24.dp, vertical = 10.dp)
     )
 }
 
@@ -174,28 +206,33 @@ private fun PlayerStage(
             Modifier.weight(1f).fillMaxWidth().padding(top = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Artwork gets the whole left third. The cover is the visual anchor
-            // of the redesign; a small thumbnail would lose the whole effect.
-            Box(Modifier.weight(1.1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                CoverImageFill(name, Modifier.fillMaxWidth(0.92f).aspectRatio(1f),
+            // Cover, info and queue now share one deliberate scale: a 520dp
+            // artwork column, a flexible info column and a 560dp queue panel.
+            // Previously the cover took 1.1 weight (~930dp) while the queue
+            // was a fixed 300dp, so the queue read as a thin afterthought.
+            // 520dp also keeps this cover close to the 420dp one on the lyrics
+            // pane, so switching panes no longer jumps between a thumbnail
+            // and a poster.
+            Box(Modifier.width(520.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                CoverImageFill(name, Modifier.fillMaxWidth(0.9f).aspectRatio(1f),
                     imageUrl = player.currentTrack?.imageUrl ?: "")
             }
-            Spacer(Modifier.width(32.dp))
+            Spacer(Modifier.width(36.dp))
 
             Column(
-                Modifier.weight(1.25f).fillMaxHeight(),
+                Modifier.weight(1f).fillMaxHeight(),
                 verticalArrangement = Arrangement.Center
             ) {
-                Text(name, style = MaterialTheme.typography.headlineLarge, color = Paper,
+                Text(name, style = TrackTitle, color = Paper,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(player.currentTrack?.artistText ?: "选择一首歌开始",
-                    style = MaterialTheme.typography.bodyLarge, color = TextMuted,
+                    style = TrackArtist, color = TextMuted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Text("《${player.currentTrack?.album?.name ?: "播放中"}》· 24bit/96kHz 无损",
-                    style = MaterialTheme.typography.bodyMedium, color = TextMuted,
+                    style = TrackMeta, color = TextMuted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(20.dp))
 
                 Progress(player, position) { vm.seekTo(it) }
                 Spacer(Modifier.height(12.dp))
@@ -209,13 +246,13 @@ private fun PlayerStage(
                         if (ui.player.shuffle) "关闭随机播放" else "开启随机播放",
                         ui.player.shuffle
                     ) { vm.toggleShuffle() }
-                    Spacer(Modifier.width(16.dp))
-                    TransportIcon(Icons.Filled.SkipPrevious, "上一首", 38.dp) { vm.prev() }
-                    Spacer(Modifier.width(28.dp))
-                    PlayButton(player.playing, 76.dp) { vm.togglePlay() }
-                    Spacer(Modifier.width(28.dp))
-                    TransportIcon(Icons.Filled.SkipNext, "下一首", 38.dp) { vm.next() }
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(24.dp))
+                    TransportIcon(Icons.Filled.SkipPrevious, "上一首", 54.dp) { vm.prev() }
+                    Spacer(Modifier.width(36.dp))
+                    PlayButton(player.playing, 104.dp) { vm.togglePlay() }
+                    Spacer(Modifier.width(36.dp))
+                    TransportIcon(Icons.Filled.SkipNext, "下一首", 54.dp) { vm.next() }
+                    Spacer(Modifier.width(24.dp))
                     PlayModeIcon(
                         if (ui.player.repeat == "one") Icons.Filled.RepeatOne else Icons.Filled.Repeat,
                         when (ui.player.repeat) {
@@ -233,20 +270,20 @@ private fun PlayerStage(
                     QualityChip("输出 · 车载扬声器")
                 }
             }
-            Spacer(Modifier.width(28.dp))
-
-            // Queue panel is its own raised surface, as in the mock-up.
+            // Queue panel is its own raised surface, as in the mock-up. Widened
+            // from 300dp to 560dp so the enlarged row text has somewhere to sit.
+            Spacer(Modifier.width(36.dp))
             Column(
-                Modifier.width(300.dp).fillMaxHeight()
-                    .background(SurfaceHigh, RoundedCornerShape(22.dp))
-                    .padding(horizontal = 12.dp, vertical = 14.dp)
+                Modifier.width(560.dp).fillMaxHeight()
+                    .background(SurfaceHigh, RoundedCornerShape(26.dp))
+                    .padding(horizontal = 20.dp, vertical = 20.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("播放队列", style = MaterialTheme.typography.titleMedium, color = Paper)
+                    Text("播放队列", style = QueueHeader, color = Paper)
                     Spacer(Modifier.weight(1f))
-                    Text("${player.length} 首", style = MaterialTheme.typography.bodyMedium, color = TextMuted)
+                    Text("${player.length} 首", style = QueueCount, color = TextMuted)
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 QueuePane(player) { vm.playAt(it) }
             }
         }
@@ -262,19 +299,19 @@ private fun PlayModeIcon(
     onClick: () -> Unit
 ) {
     Box(
-        Modifier.size(48.dp).clickable(onClick = onClick),
+        Modifier.size(64.dp).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, label, tint = if (active) Gold else TextMuted, modifier = Modifier.size(22.dp))
+        Icon(icon, label, tint = if (active) Gold else TextMuted, modifier = Modifier.size(30.dp))
     }
 }
 
 @Composable
 private fun QualityChip(label: String) {
-    Text(label, color = Gold, style = MaterialTheme.typography.bodySmall,
+    Text(label, color = Gold, style = ChipText,
         maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.background(Background, RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp))
+        modifier = Modifier.background(Background, RoundedCornerShape(14.dp))
+            .padding(horizontal = 16.dp, vertical = 8.dp))
 }
 
 @Composable
@@ -306,13 +343,13 @@ private fun TransportIcon(
 private fun Progress(player: PlayerState, positionMs: Long, onSeek: (Long) -> Unit) {
     val duration = player.currentTrack?.durationMs ?: 0
     if (duration <= 0) {
-        Text("--:--", color = TextMuted, style = MaterialTheme.typography.bodyMedium)
+        Text("--:--", color = TextMuted, style = ClockText)
         return
     }
     var drag by remember(player.currentTrack?.id) { mutableStateOf<Float?>(null) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(fmtTime((drag?.let { it * duration } ?: positionMs.toFloat()).toLong()),
-            color = TextMuted, style = MaterialTheme.typography.bodyMedium)
+            color = TextMuted, style = ClockText)
         Slider(
             value = drag ?: (positionMs.toFloat() / duration).coerceIn(0f, 1f),
             onValueChange = { drag = it },
@@ -323,7 +360,7 @@ private fun Progress(player: PlayerState, positionMs: Long, onSeek: (Long) -> Un
             ),
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
         )
-        Text(fmtTime(duration.toLong()), color = TextMuted, style = MaterialTheme.typography.bodyMedium)
+        Text(fmtTime(duration.toLong()), color = TextMuted, style = ClockText)
     }
 }
 
@@ -341,18 +378,25 @@ private fun LyricsStage(
     ) {
         PaneSwitch(ui, vm)
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.weight(1f).fillMaxWidth()) {
-            Column(Modifier.width(180.dp)) {
+        Row(
+            Modifier.weight(1f).fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // The lyrics pane used a 180dp thumbnail next to a 2200dp-wide
+            // lyric column. Widen the artwork to 420dp (the same order of
+            // magnitude as the queue pane's 520dp column) and centre the
+            // whole group vertically, so the two panes feel like one player.
+            Column(Modifier.width(420.dp)) {
                 CoverImageFill(name, Modifier.fillMaxWidth().aspectRatio(1f),
                     imageUrl = player.currentTrack?.imageUrl ?: "")
-                Spacer(Modifier.height(16.dp))
-                Text(name, style = MaterialTheme.typography.titleLarge, color = Paper,
+                Spacer(Modifier.height(24.dp))
+                Text(name, style = LyricsCoverTitle, color = Paper,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(player.currentTrack?.artistText ?: "",
-                    style = MaterialTheme.typography.bodyMedium, color = TextMuted,
+                    style = LyricsCoverArtist, color = TextMuted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.width(48.dp))
+            Spacer(Modifier.width(56.dp))
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 LyricsPane(ui, position) { vm.seekTo(it) }
             }
@@ -362,11 +406,11 @@ private fun LyricsStage(
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically) {
-            TransportIcon(Icons.Filled.SkipPrevious, "上一首", 40.dp) { vm.prev() }
-            Spacer(Modifier.width(36.dp))
-            PlayButton(player.playing, 72.dp) { vm.togglePlay() }
-            Spacer(Modifier.width(36.dp))
-            TransportIcon(Icons.Filled.SkipNext, "下一首", 40.dp) { vm.next() }
+            TransportIcon(Icons.Filled.SkipPrevious, "上一首", 54.dp) { vm.prev() }
+            Spacer(Modifier.width(44.dp))
+            PlayButton(player.playing, 100.dp) { vm.togglePlay() }
+            Spacer(Modifier.width(44.dp))
+            TransportIcon(Icons.Filled.SkipNext, "下一首", 54.dp) { vm.next() }
         }
     }
 }
@@ -374,11 +418,18 @@ private fun LyricsStage(
 @Composable
 private fun LyricsPane(ui: MainViewModel.UiState, positionMs: Long, onSeek: (Long) -> Unit) {
     val lyrics = ui.lyrics
-    when {
-        lyrics == null && ui.lyricsLoading -> Empty("歌词加载中…")
-        lyrics == null -> Empty("播放一首歌后显示歌词")
-        lyrics.lines.isEmpty() -> Empty(lyrics.reason.ifBlank { "这首歌没有歌词" })
-        else -> LyricList(lyrics, positionMs, onSeek)
+    // Lyric lines are read at a glance, not scanned across 2000dp. Cap the
+    // reading column to 80% of the pane and centre it; the surrounding space
+    // becomes deliberate margin instead of an empty wall.
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth(0.8f).fillMaxHeight()) {
+            when {
+                lyrics == null && ui.lyricsLoading -> Empty("歌词加载中…")
+                lyrics == null -> Empty("播放一首歌后显示歌词")
+                lyrics.lines.isEmpty() -> Empty(lyrics.reason.ifBlank { "这首歌没有歌词" })
+                else -> LyricList(lyrics, positionMs, onSeek)
+            }
+        }
     }
 }
 
@@ -397,24 +448,24 @@ private fun LyricList(lyrics: LyricsText, positionMs: Long, onSeek: (Long) -> Un
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 24.dp)
+        contentPadding = PaddingValues(vertical = 32.dp)
     ) {
         itemsIndexed(lyrics.lines) { i, line ->
             val current = i == active
             Column(
                 Modifier.fillMaxWidth().clickable { onSeek(line.start) }
-                    .padding(vertical = 8.dp, horizontal = 6.dp)
+                    .padding(vertical = 14.dp, horizontal = 16.dp)
             ) {
                 Text(
                     line.text,
-                    style = if (current) MaterialTheme.typography.headlineMedium
-                    else MaterialTheme.typography.titleMedium,
+                    style = if (current) LyricActive else LyricIdle,
                     color = if (current) Paper else TextMuted
                 )
                 if (line.translation.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         line.translation,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = LyricTranslation,
                         color = if (current) Gold else TextMuted.copy(alpha = 0.7f)
                     )
                 }
@@ -426,7 +477,7 @@ private fun LyricList(lyrics: LyricsText, positionMs: Long, onSeek: (Long) -> Un
 @Composable
 private fun Empty(text: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text, color = TextMuted, style = MaterialTheme.typography.titleMedium)
+        Text(text, color = TextMuted, style = Placeholder)
     }
 }
 
@@ -452,8 +503,8 @@ private fun QueuePane(player: PlayerState, onPlayAt: (Int) -> Unit) {
         if (!jumpable) {
             item {
                 Text("正在直播：清单由电台推送，只能逐条往下播放",
-                    color = TextMuted, style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(12.dp))
+                    color = TextMuted, style = QueueSub,
+                    modifier = Modifier.padding(16.dp))
             }
         }
     }
@@ -465,25 +516,25 @@ private fun QueueRow(track: Track, index: Int, current: Boolean, jumpable: Boole
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
             .then(if (jumpable) Modifier.clickable { onClick() } else Modifier)
-            .background(if (current) Espresso else Background, RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .background(if (current) Espresso else Background, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 14.dp)
     ) {
-        Box(Modifier.width(32.dp)) {
+        Box(Modifier.width(48.dp)) {
             Text(if (current) "♪" else "${index + 1}",
                 color = if (current) Gold else TextMuted,
-                style = MaterialTheme.typography.bodyLarge)
+                style = QueueTitle)
         }
         Column(Modifier.weight(1f)) {
             Text(track.name, color = if (current) Gold else Text,
-                style = MaterialTheme.typography.bodyLarge,
+                style = QueueTitle,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (track.artistText.isNotBlank()) {
                 Text(track.artistText, color = TextMuted,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = QueueSub,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Text(fmtTime(track.durationMs), color = TextMuted, style = MaterialTheme.typography.bodyMedium)
+        Text(fmtTime(track.durationMs), color = TextMuted, style = QueueSub)
     }
 }
 

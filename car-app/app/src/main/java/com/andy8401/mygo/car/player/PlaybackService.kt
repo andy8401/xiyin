@@ -108,7 +108,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Intercepts the transport keys a car head unit sends. Returning
+     * Intercepts the transport keys a car head unit sends. Every command is
+     * forwarded to [TransportDispatcher] -- the single funnel shared with any
+     * future eCarX MusicClient / voice / notification path. Returning
      * RESULT_SUCCESS stops Media3 from applying the command to ExoPlayer as
      * well; the Go facade's MediaOutput call is the only thing that moves it.
      */
@@ -118,27 +120,16 @@ class PlaybackService : MediaSessionService() {
             controller: MediaSession.ControllerInfo,
             playerCommand: Int
         ): Int {
-            return try {
-                when (playerCommand) {
-                    Player.COMMAND_PLAY_PAUSE -> Facade.togglePlay()
-                    Player.COMMAND_SEEK_TO_NEXT -> Facade.next()
-                    Player.COMMAND_SEEK_TO_PREVIOUS -> Facade.prev()
-                    Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM -> {
-                        // A head unit's "seek" with no target is not meaningful
-                        // for our queue; explicit seeks come from the UI.
-                        Unit
-                    }
-                    else -> return SessionError.ERROR_NOT_SUPPORTED
-                }
-                SessionResult.RESULT_SUCCESS
-            } catch (t: Throwable) {
-                Log.e(TAG, "Go transport command $playerCommand failed", t)
-                SessionError.ERROR_UNKNOWN
+            // Seek with no target is not meaningful for our queue; explicit
+            // seeks come from the UI through MusicRepository.seek().
+            if (playerCommand == Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) {
+                return SessionResult.RESULT_SUCCESS
             }
-        }
-
-        companion object {
-            private const val TAG = "GoTransport"
+            return if (TransportDispatcher.dispatchPlayerCommand(playerCommand, "media_session")) {
+                SessionResult.RESULT_SUCCESS
+            } else {
+                SessionError.ERROR_NOT_SUPPORTED
+            }
         }
     }
 

@@ -80,6 +80,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +93,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -116,12 +119,27 @@ import com.andy8401.mygo.car.ui.CarColors.TextMuted
 import com.andy8401.mygo.car.ui.MainViewModel.Page
 
 /**
- * Landscape car layout locked to a centred 16:9 content surface.
+ * Fixed logical canvas for the whole car UI. Every size in the tree is written
+ * in these 2560×1440 design dp. One [LocalDensity] override converts that
+ * canvas uniformly into whatever safe area the head unit exposes, so panel
+ * resolution and Android density cannot change internal proportions any more.
+ */
+private const val DESIGN_WIDTH_DP = 2560f
+private const val DESIGN_HEIGHT_DP = 1440f
+
+/**
+ * Landscape car layout on a fixed 16:9 design canvas, scaled as a whole.
  *
- * Every page renders inside the safe area inset by the system bars. The app
- * content stays 16:9 and centred, so on an ultra-wide head unit (Lynk & Co 900,
- * 32:10) it does NOT stretch or overflow the vehicle's bottom bar. The old
- * 32:9 maximize affordance has been removed from the driver UI.
+ * Previously each section derived its size from the *current* safe height with
+ * its own min/max clamp. On a 2560×1600 @2x panel the rail was 288dp, on the
+ * 2560×1440 design it was 340dp, so the same screen looked different at a
+ * different DPI. Now the layout is measured once at 2560×1440 design dp and
+ * only the outer scale changes — font sizes, spacing, icons, cards and the
+ * player bar all keep exactly the same relationship at every resolution.
+ *
+ * The surface is pinned to the LEFT edge: on an ultra-wide Lynk & Co 900
+ * (32:10) the spare width belongs on the RIGHT, after the content, never as
+ * an empty strip before the rail. The old 32:9 maximize affordance is gone.
  */
 @Composable
 fun CarScreen(vm: MainViewModel) {
@@ -140,53 +158,59 @@ fun CarScreen(vm: MainViewModel) {
     ) {
         val safeWidth = maxWidth
         val safeHeight = maxHeight
-        // 16:9 by default; maximized only on HOME. Width is derived from the
-        // usable HEIGHT and capped to the panel width so the content can never
-        // exceed the screen (the old bug on ultra-wide panels).
-        val isPlayingPage = ui.page == Page.HOME
-        val wide = isPlayingPage && ui.maximized
-        val contentWidth = if (wide) safeWidth else minOf(safeWidth, safeHeight * 16f / 9f)
-        val contentHeight = if (wide) safeHeight else contentWidth * 9f / 16f
+        // One scale for everything. Height-bound on ultra-wide panels (16:9
+        // surface flush left), width-bound on taller panels (letterboxed top
+        // and bottom). The whole subtree is measured in design dp at this
+        // derived density; dp, sp, touch coordinates and drawing all scale
+        // together, with no per-section clamp that can drift.
+        val scale = minOf(
+            safeWidth.value / DESIGN_WIDTH_DP,
+            safeHeight.value / DESIGN_HEIGHT_DP
+        )
+        val hostDensity = LocalDensity.current
+        val designDensity = Density(hostDensity.density * scale, hostDensity.fontScale)
+        val designHeight = DESIGN_HEIGHT_DP.dp
 
-        // Full safe area: dark background tints the transparent system bars.
-        // Pin the surface to the LEFT edge: centring a height-derived 16:9 box
-        // on an ultra-wide Lynk & Co panel leaves a dark strip to the left of
-        // the rail that the driver reads as an empty margin. The spare width
-        // belongs on the RIGHT, after the content, never before the rail.
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-            // The 16:9 / maximized app surface, left-aligned inside the safe area.
-            Box(Modifier.width(contentWidth).height(contentHeight).background(Background)) {
-                Row(Modifier.fillMaxSize()) {
-                    LeftRail(ui, vm, contentHeight)
-                    Box(Modifier.weight(1f).fillMaxHeight()) {
-                        Column(Modifier.fillMaxSize()) {
-                            ContentArea(ui, vm, Modifier.weight(1f))
-                            PlayerBar(
-                                player = ui.player,
-                                lyricsEnabled = ui.settings.lyrics,
-                                onOpen = { vm.openPlayer() },
-                                onOpenQueue = { vm.openPlayer(MainViewModel.PlayerPane.QUEUE) },
-                                favorite = ui.currentPlayable != null &&
-                                    ui.favorites.any { it.key == ui.currentFavoriteKey },
-                                onToggleFavorite = { vm.toggleCurrentFavorite() },
-                                vm = vm,
-                                availableHeight = contentHeight
-                            )
+        CompositionLocalProvider(LocalDensity provides designDensity) {
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .width(DESIGN_WIDTH_DP.dp)
+                        .height(DESIGN_HEIGHT_DP.dp)
+                        .background(Background)
+                ) {
+                    Row(Modifier.fillMaxSize()) {
+                        LeftRail(ui, vm, designHeight)
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            Column(Modifier.fillMaxSize()) {
+                                ContentArea(ui, vm, Modifier.weight(1f))
+                                PlayerBar(
+                                    player = ui.player,
+                                    lyricsEnabled = ui.settings.lyrics,
+                                    onOpen = { vm.openPlayer() },
+                                    onOpenQueue = { vm.openPlayer(MainViewModel.PlayerPane.QUEUE) },
+                                    favorite = ui.currentPlayable != null &&
+                                        ui.favorites.any { it.key == ui.currentFavoriteKey },
+                                    onToggleFavorite = { vm.toggleCurrentFavorite() },
+                                    vm = vm,
+                                    designHeight = designHeight
+                                )
+                            }
                         }
                     }
-                }
-                if (ui.playerOpen) {
-                    NowPlayingSheet(ui, vm)
-                }
-                // The plugin form and the uninstall prompt both outrank the player
-                // sheet: they are short-lived and the user is mid-task. The sign-in
-                // card sits on top of all of them.
-                PluginSettingsSheet(ui, vm)
-                ui.appUpdate?.let { AppUpdateDialog(it, vm) }
-                UninstallDialog(ui, vm)
-                SignInPromptSheet(ui, vm)
-                if (ui.message.isNotBlank()) {
-                    ToastBubble(ui.message, onDone = { vm.dismissMessage() })
+                    if (ui.playerOpen) {
+                        NowPlayingSheet(ui, vm)
+                    }
+                    // The plugin form and the uninstall prompt both outrank the player
+                    // sheet: they are short-lived and the user is mid-task. The sign-in
+                    // card sits on top of all of them.
+                    PluginSettingsSheet(ui, vm)
+                    ui.appUpdate?.let { AppUpdateDialog(it, vm) }
+                    UninstallDialog(ui, vm)
+                    SignInPromptSheet(ui, vm)
+                    if (ui.message.isNotBlank()) {
+                        ToastBubble(ui.message, onDone = { vm.dismissMessage() })
+                    }
                 }
             }
         }
@@ -334,18 +358,20 @@ private fun RailItemRow(
  * for content and the player bar.
  */
 @Composable
-private fun LeftRail(ui: MainViewModel.UiState, vm: MainViewModel, availableHeight: androidx.compose.ui.unit.Dp) {
+private fun LeftRail(ui: MainViewModel.UiState, vm: MainViewModel, designHeight: androidx.compose.ui.unit.Dp) {
+    // designHeight is always the fixed 1440dp canvas height, so every clamp
+    // below resolves to the same design value regardless of panel / DPI.
     // Wider rail: plugin names and category labels stay on one line. On a car
     // panel the spare axis is horizontal, so this costs nothing vertically.
-    val railWidth = maxOf(240.dp, minOf(availableHeight * 0.36f, 340.dp))
+    val railWidth = maxOf(240.dp, minOf(designHeight * 0.36f, 340.dp))
     val sourceIconSize = maxOf(40.dp, minOf(railWidth * 0.19f, 56.dp))
     val navIconSize = maxOf(30.dp, minOf(railWidth * 0.16f, 44.dp))
     // The first head-unit review called the rail labels too small to read at
     // arm's length. Derive from the rail width and clamp upward.
     val labelSize = maxOf(18f, minOf(railWidth.value * 0.105f, 28f))
     val sourceLabelSize = maxOf(20f, minOf(railWidth.value * 0.115f, 30f))
-    val smallNavHeight = maxOf(72.dp, minOf(availableHeight * 0.10f, 104.dp))
-    val sourceRowHeight = maxOf(84.dp, minOf(availableHeight * 0.12f, 118.dp))
+    val smallNavHeight = maxOf(72.dp, minOf(designHeight * 0.10f, 104.dp))
+    val sourceRowHeight = maxOf(84.dp, minOf(designHeight * 0.12f, 118.dp))
     val activeSource = ui.sources.firstOrNull { it.id == ui.activeSourceId }
     var sourceMenuOpen by remember { mutableStateOf(false) }
 
@@ -468,7 +494,7 @@ private fun LeftRail(ui: MainViewModel.UiState, vm: MainViewModel, availableHeig
                 Modifier.align(Alignment.TopCenter)
                     .padding(top = 10.dp + sourceRowHeight + 6.dp)
                     .width(railWidth - 16.dp)
-                    .heightIn(max = availableHeight * 0.48f)
+                    .heightIn(max = designHeight * 0.48f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(SurfaceHigh)
                     .border(BorderStroke(1.dp, Cyan.copy(alpha = 0.55f)), RoundedCornerShape(14.dp))
@@ -524,7 +550,7 @@ private fun navIcon(
         builtin == "home" || hint == "home" -> Icons.Filled.Home
         // page wins over the manifest's generic "radio" hint: the cnradio
         // regions page also declares icon=radio, but must not look identical
-        // to 全部电台.
+        // to the generic station glyph used by other entries.
         page == "regions" || hint == "location" -> Icons.Filled.Public
         builtin == "stations" || hint == "radio" -> Icons.Filled.GraphicEq
         builtin == "liked" || builtin == "favorites" -> Icons.Filled.Favorite
@@ -1060,14 +1086,16 @@ private fun PlayerBar(
     favorite: Boolean,
     onToggleFavorite: () -> Unit,
     vm: MainViewModel,
-    availableHeight: androidx.compose.ui.unit.Dp
+    designHeight: androidx.compose.ui.unit.Dp
 ) {
-    // The first head-unit photo still showed a thin strip with tiny glyphs.
-    // Raise every floor and derive sizes from a taller bar. The whole bar is
+    // Derived from the fixed 1440dp design canvas, so the bar keeps the same
+    // proportion on every head unit. The first head-unit photo still showed a
+    // thin strip with tiny glyphs. Raise every floor and derive sizes from a
+    // taller bar. The whole bar is
     // narrowed to 90% of the content width and split into left / centre /
     // right zones so the artwork reads from the left and the transport sits
     // on the panel's true centre — see the zone comments below.
-    val barHeight = maxOf(124.dp, minOf(availableHeight * 0.24f, 280.dp))
+    val barHeight = maxOf(124.dp, minOf(designHeight * 0.24f, 280.dp))
     val coverSize = maxOf(90, minOf((barHeight.value * 0.68f).toInt(), 180))
     val sideIcon = maxOf(44.dp, minOf(barHeight * 0.36f, 80.dp))
     val playIcon = maxOf(56.dp, minOf(barHeight * 0.44f, 96.dp))
