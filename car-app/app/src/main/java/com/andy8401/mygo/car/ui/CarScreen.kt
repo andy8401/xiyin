@@ -91,20 +91,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andy8401.mygo.car.BuildVersion
 import com.andy8401.mygo.car.R
+import com.andy8401.mygo.car.player.PlaybackHolder
 import com.andy8401.mygo.car.data.Browse
 import com.andy8401.mygo.car.data.BrowseItem
 import com.andy8401.mygo.car.data.FavoriteItem
+import com.andy8401.mygo.car.data.LyricsText
 import com.andy8401.mygo.car.data.NavItem
 import com.andy8401.mygo.car.data.PlayerState
 import com.andy8401.mygo.car.data.SourceInfo
@@ -186,6 +192,8 @@ fun CarScreen(vm: MainViewModel) {
                                 ContentArea(ui, vm, Modifier.weight(1f))
                                 PlayerBar(
                                     player = ui.player,
+                                    lyrics = ui.lyrics,
+                                    lyricsTrackId = ui.lyricsTrackId,
                                     lyricsEnabled = ui.settings.lyrics,
                                     onOpen = { vm.openPlayer() },
                                     onOpenQueue = { vm.openPlayer(MainViewModel.PlayerPane.QUEUE) },
@@ -265,7 +273,9 @@ private fun RailLabel(
 }
 
 /** Site favicon of a plugin. Bundled plugins ship a local copy so the rail
- *  still shows the right icon when the head unit is offline. */
+ *  still shows the right icon when the head unit is offline. Community plugins
+ *  have no artwork in the APK, so instead of every one of them sharing a single
+ *  generic puzzle glyph, they get a deterministic colour + initial tile. */
 @Composable
 private fun PluginIcon(source: SourceInfo?, size: androidx.compose.ui.unit.Dp) {
     val res = when (source?.id) {
@@ -275,6 +285,7 @@ private fun PluginIcon(source: SourceInfo?, size: androidx.compose.ui.unit.Dp) {
         "local" -> R.drawable.plugin_local
         else -> null
     }
+    val initial = source?.let(::pluginInitial).orEmpty()
     when {
         res != null -> Image(
             painter = painterResource(res),
@@ -286,6 +297,24 @@ private fun PluginIcon(source: SourceInfo?, size: androidx.compose.ui.unit.Dp) {
             label = source.name,
             modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.22f))
         )
+        // Plan D: no network, no cache, no Go/AAR change. The tile keeps the
+        // exact same size and corner radius as the image branches above, so
+        // the rail layout does not move by a single pixel.
+        source != null && initial.isNotEmpty() -> Box(
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(size * 0.22f))
+                .background(pluginTileColor(source.id)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                initial,
+                color = Color.White,
+                fontSize = (size.value * 0.5f).sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                maxLines = 1
+            )
+        }
         else -> Icon(
             Icons.Filled.Extension,
             contentDescription = "插件图标",
@@ -293,6 +322,23 @@ private fun PluginIcon(source: SourceInfo?, size: androidx.compose.ui.unit.Dp) {
             modifier = Modifier.size(size)
         )
     }
+}
+
+/** One legible character for a plugin with no artwork: the first Chinese
+ *  character, or the capitalised first letter of a Latin name. Names starting
+ *  with a digit or symbol fall back to the generic glyph. */
+private fun pluginInitial(source: SourceInfo): String {
+    val name = source.name.trim().ifBlank { source.id.trim() }
+    val first = name.firstOrNull() ?: return ""
+    return if (first.isLetter()) first.uppercaseChar().toString() else ""
+}
+
+/** Stable hue from the plugin id with fixed saturation/lightness, so every
+ *  tile stays readable on the dark car surface and the same plugin always gets
+ *  the same colour across rows, restarts and reinstalls. */
+private fun pluginTileColor(id: String): Color {
+    val hue = (kotlin.math.abs(id.hashCode().toLong()) % 360L).toFloat()
+    return Color.hsl(hue, 0.58f, 0.48f)
 }
 
 /** Compact name for the switcher button; the full name stays in the list. */
@@ -476,7 +522,7 @@ private fun LeftRail(ui: MainViewModel.UiState, vm: MainViewModel, designHeight:
                 icon = Icons.Filled.Settings,
                 label = "设置",
                 selected = ui.page == Page.SETTINGS || ui.page == Page.PLUGINS ||
-                    ui.page == Page.SUPPORT,
+                    ui.page == Page.COMMUNITY || ui.page == Page.SUPPORT,
                 height = 56.dp,
                 width = railWidth * 0.42f,
                 iconSize = navIconSize * 0.8f,
@@ -605,6 +651,7 @@ private fun ContentArea(ui: MainViewModel.UiState, vm: MainViewModel, modifier: 
             Page.LIBRARY -> BrowseContent(title = "本地曲库", browse = ui.browse, vm = vm, local = true,
                 favorites = ui.favorites, sourceId = ui.activeSourceId)
             Page.PLUGINS -> PluginManagerContent(ui, vm, Modifier)
+            Page.COMMUNITY -> CommunityPluginsContent(ui, vm, Modifier)
             Page.SETTINGS -> SettingsContent(ui, vm)
             Page.SUPPORT -> SupportContent(vm)
         }
@@ -884,7 +931,9 @@ private fun SettingsContent(ui: MainViewModel.UiState, vm: MainViewModel) {
             color = Cyan, style = MaterialTheme.typography.titleMedium.copy(fontSize = 22.sp),
             modifier = Modifier.clickable { vm.navigate(Page.PLUGINS) }.padding(vertical = 4.dp)
         )
-        Text("安装、配置、更新与卸载插件；也支持 mygocar://install?repo= 链接。",
+        // The community catalogue lives inside 插件管理, not as its own
+        // Settings row: keep one place for everything plugin-related.
+        Text("安装、配置、更新与卸载插件；插件社区也在其中，并支持 mygocar://install?repo= 链接。",
             color = TextMuted, fontSize = 18.sp)
 
         Text(
@@ -918,6 +967,44 @@ private fun SettingsContent(ui: MainViewModel.UiState, vm: MainViewModel) {
             color = TextMuted, fontSize = 18.sp)
         Text("宿主能力版本 ${ui.version}：插件按 minAppVersion 校验，与 App 版本无关",
             color = TextMuted, fontSize = 18.sp)
+
+        // Brand story and acknowledgements, added as plain inline text (sample
+        // plan B): no card, no extra surface, no highlighted quote — the About
+        // section stays a single continuous column of text. The Column above
+        // already scrolls, so the longer paragraph needs no layout changes.
+        Spacer(Modifier.height(14.dp))
+        Text("名称由来", color = Cyan,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = 22.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+            ))
+        Text(
+            "希音，取自《道德经》“大音希声”。最磅礴的声音并不喧哗，最好的声音体验也无需张扬。作为多媒体聚合软件，希音以插件方式接入多个音频客户端，把散落各处的收听入口汇于一处。声音归于安静，内容自行走到前台。",
+            color = Text,
+            // Cap the reading width: on a 2560dp panel the ~100 characters
+            // otherwise fit on ONE very long line, unlike the sample's short
+            // paragraph. Two lines at arm's length read far better in a car.
+            modifier = Modifier.widthIn(max = 1500.dp),
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 20.sp, lineHeight = 32.sp
+            )
+        )
+
+        Spacer(Modifier.height(18.dp))
+        Text("特别感谢", color = Cyan,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = 22.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+            ))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("抖音@领克酷玩", color = Cyan,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = 20.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                ))
+            Spacer(Modifier.width(14.dp))
+            Text("提供技术支持", color = TextMuted, fontSize = 20.sp)
+        }
     }
 }
 
@@ -1069,17 +1156,95 @@ private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean
     }
 }
 
+/** Polls Media3 for the lyric line shown in the mini bar. */
+@Composable
+private fun rememberPlayerBarPosition(trackId: String): Long {
+    var position by remember(trackId) { mutableStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(trackId) {
+        while (true) {
+            position = PlaybackHolder.current()?.currentPosition ?: 0L
+            kotlinx.coroutines.delay(250)
+        }
+    }
+    return position
+}
+
+/**
+ * Repeat button using the head unit's generic glyph: rectangular two-way
+ * arrows (upper line → right, lower line → left), not Material's rounded Repeat.
+ * off is grey, all/one are gold, and one adds a small centred "1".
+ */
+@Composable
+private fun RepeatCycleButton(
+    state: String,
+    iconSize: androidx.compose.ui.unit.Dp,
+    buttonSize: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit
+) {
+    val active = state != "off"
+    val tint = if (active) Cyan else TextMuted
+    val description = when (state) {
+        "one" -> "单曲循环，点击改为不循环"
+        "all" -> "清单循环，点击改为单曲循环"
+        else -> "不循环，点击改为清单循环"
+    }
+    IconButton(onClick = onClick, modifier = Modifier.size(buttonSize)) {
+        Box(
+            Modifier.size(iconSize).semantics { contentDescription = description },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.size(iconSize)) {
+                val k = size.minDimension / 24f
+                val w = 2.2f * k
+                drawLine(tint, Offset(4f * k, 7f * k), Offset(17f * k, 7f * k), w)
+                drawLine(tint, Offset(4f * k, 7f * k), Offset(4f * k, 12f * k), w)
+                drawLine(tint, Offset(20f * k, 17f * k), Offset(7f * k, 17f * k), w)
+                drawLine(tint, Offset(20f * k, 12f * k), Offset(20f * k, 17f * k), w)
+                drawPath(
+                    Path().apply {
+                        moveTo(16.4f * k, 3.8f * k)
+                        lineTo(21f * k, 7f * k)
+                        lineTo(16.4f * k, 10.2f * k)
+                        close()
+                    },
+                    tint
+                )
+                drawPath(
+                    Path().apply {
+                        moveTo(7.6f * k, 13.8f * k)
+                        lineTo(3f * k, 17f * k)
+                        lineTo(7.6f * k, 20.2f * k)
+                        close()
+                    },
+                    tint
+                )
+            }
+            if (state == "one") {
+                Text(
+                    "1",
+                    color = tint,
+                    fontSize = (iconSize.value * 0.34f).sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
 /**
  * Now-playing mini bar.
  *
- * Sized from the available content height (124–280dp) with generous floors
- * for cover, type and touch targets. The driver photo still showed a thin,
- * scattered strip, so the whole group is now centred instead of stretched:
- * cover + centred track text + five large controls sit together in the middle.
+ * Full content width, 220dp tall on the 1440dp design canvas. LEFT carries
+ * artwork, favourite, identification and the queue button; CENTER keeps the
+ * four transport keys (prev / play / next / repeat) centred by equal-weight
+ * side zones; RIGHT shows the current lyric line and opens the lyric pane.
  */
 @Composable
 private fun PlayerBar(
     player: PlayerState,
+    lyrics: LyricsText?,
+    lyricsTrackId: String,
     lyricsEnabled: Boolean,
     onOpen: () -> Unit,
     onOpenQueue: () -> Unit,
@@ -1088,30 +1253,31 @@ private fun PlayerBar(
     vm: MainViewModel,
     designHeight: androidx.compose.ui.unit.Dp
 ) {
-    // Derived from the fixed 1440dp design canvas, so the bar keeps the same
-    // proportion on every head unit. The first head-unit photo still showed a
-    // thin strip with tiny glyphs. Raise every floor and derive sizes from a
-    // taller bar. The whole bar is
-    // narrowed to 90% of the content width and split into left / centre /
-    // right zones so the artwork reads from the left and the transport sits
-    // on the panel's true centre — see the zone comments below.
-    val barHeight = maxOf(124.dp, minOf(designHeight * 0.24f, 280.dp))
+    val barHeight = maxOf(124.dp, minOf(designHeight * 0.24f, 220.dp))
     val coverSize = maxOf(90, minOf((barHeight.value * 0.68f).toInt(), 180))
     val sideIcon = maxOf(44.dp, minOf(barHeight * 0.36f, 80.dp))
     val playIcon = maxOf(56.dp, minOf(barHeight * 0.44f, 96.dp))
     val buttonSize = sideIcon + 12.dp
     val titleSize = maxOf(22f, minOf(barHeight.value * 0.17f, 34f))
     val subSize = maxOf(17f, minOf(barHeight.value * 0.13f, 25f))
-    // Three zones across a narrower bar: cover+title pinned left, transport
-    // centered on the panel, favourites/queue on the right. The previous build
-    // packed everything into one centred group, so the artwork and title sat in
-    // the middle and the controls drifted right of centre on a wide screen.
+    val lyricSize = maxOf(22f, minOf(barHeight.value * 0.15f, 34f))
+
+    // The lyric line needs a position, but PlayerState deliberately has none.
+    // Read Media3 here instead of pushing it through the Go bridge 20x/sec.
+    val positionMs = rememberPlayerBarPosition(player.currentTrack?.id ?: "")
+    val syncedLyrics = lyrics?.takeIf { lyricsTrackId == player.currentTrack?.id }
+    val currentLyric = if (lyricsEnabled && syncedLyrics != null && syncedLyrics.lines.isNotEmpty()) {
+        val active = syncedLyrics.lines.indexOfLast { it.start <= positionMs }.coerceAtLeast(0)
+        syncedLyrics.lines.getOrNull(active)?.text.orEmpty()
+    } else ""
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(0.9f).height(barHeight).background(Surface)
+        modifier = Modifier.fillMaxWidth().height(barHeight).background(Surface)
             .clickable { onOpen() }
     ) {
-        // LEFT — artwork and identification, text left-aligned.
+        // LEFT — artwork, favourite, identification, then the queue button
+        // immediately before the centred transport group.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1119,6 +1285,14 @@ private fun PlayerBar(
         ) {
             CoverImage(player.currentTrack?.name ?: "·", coverSize,
                 imageUrl = player.currentTrack?.imageUrl ?: "")
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(buttonSize)) {
+                Icon(
+                    if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    if (favorite) "取消收藏" else "收藏",
+                    tint = if (favorite) Cyan else TextMuted,
+                    modifier = Modifier.size(sideIcon)
+                )
+            }
             Column(
                 horizontalAlignment = Alignment.Start,
                 modifier = Modifier.weight(1f)
@@ -1132,9 +1306,12 @@ private fun PlayerBar(
                     textAlign = androidx.compose.ui.text.style.TextAlign.Start,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            IconButton(onClick = onOpenQueue, modifier = Modifier.size(buttonSize)) {
+                Icon(Icons.AutoMirrored.Filled.QueueMusic, "播放清单", tint = TextMuted,
+                    modifier = Modifier.size(sideIcon))
+            }
         }
-        // CENTER — transport, anchored to the true centre of the panel by the
-        // equal-weight spacers on either side.
+        // CENTER — four keys as one group, centred by the equal-weight zones.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1152,25 +1329,29 @@ private fun PlayerBar(
                 Icon(Icons.Filled.SkipNext, "下一首", tint = Cyan,
                     modifier = Modifier.size(sideIcon))
             }
+            RepeatCycleButton(
+                state = player.repeat,
+                iconSize = sideIcon,
+                buttonSize = buttonSize,
+                onClick = { vm.cycleRepeat() }
+            )
         }
-        // RIGHT — host-local favourite of whatever is playing (song or station,
-        // scoped to the owning source) plus the one-tap queue button.
+        // RIGHT — current lyric line only; empty when lyrics are off or absent.
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.End,
             modifier = Modifier.weight(1f).padding(end = 20.dp)
         ) {
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(buttonSize)) {
-                Icon(
-                    if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    if (favorite) "取消收藏" else "收藏",
-                    tint = if (favorite) Cyan else TextMuted,
-                    modifier = Modifier.size(sideIcon)
+            if (currentLyric.isNotEmpty()) {
+                Text(
+                    currentLyric,
+                    color = Cyan,
+                    fontSize = lyricSize.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    modifier = Modifier.clickable { onOpen() }
                 )
-            }
-            IconButton(onClick = onOpenQueue, modifier = Modifier.size(buttonSize)) {
-                Icon(Icons.AutoMirrored.Filled.QueueMusic, "播放清单", tint = TextMuted,
-                    modifier = Modifier.size(sideIcon))
             }
         }
     }

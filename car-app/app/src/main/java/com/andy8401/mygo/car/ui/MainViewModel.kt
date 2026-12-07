@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.andy8401.mygo.car.bridge.AppUpdater
 import com.andy8401.mygo.car.bridge.GoBridge
 import com.andy8401.mygo.car.bridge.PluginInstaller
+import com.andy8401.mygo.car.bridge.PluginCatalog
 import com.andy8401.mygo.car.BuildVersion
 import com.andy8401.mygo.car.data.AppSettings
 import com.andy8401.mygo.car.data.Account
@@ -44,7 +45,7 @@ import kotlinx.coroutines.launch
  *  renders snapshots and forwards user actions. */
 class MainViewModel : ViewModel() {
 
-    enum class Page { HOME, BROWSE, SEARCH, LIBRARY, PLUGINS, SETTINGS, SUPPORT }
+    enum class Page { HOME, BROWSE, SEARCH, LIBRARY, PLUGINS, COMMUNITY, SETTINGS, SUPPORT }
 
     /** Snapshot of the screen a detail page was opened from, so BACK can step
      *  back through nested folders to the original category. */
@@ -129,6 +130,13 @@ class MainViewModel : ViewModel() {
         val origins: List<PluginOrigin> = emptyList(),
         val updates: List<PluginUpdate> = emptyList(),
         val updatesRunning: Boolean = false,
+        // --- community catalogue (https://mygo-music.egoist.dev/zh/plugins/) ---
+        val community: List<PluginCatalog.Item> = emptyList(),
+        val communityLoading: Boolean = false,
+        /** Empty on success; a readable reason when the fetch/parse failed. */
+        val communityError: String = "",
+        /** Page to return to, so BACK matches where 社区 was opened from. */
+        val communityFrom: Page = Page.PLUGINS,
         // --- app self-update ---
         val appUpdateChecking: Boolean = false,
         val appUpdate: AppUpdateInfo? = null,
@@ -280,6 +288,10 @@ class MainViewModel : ViewModel() {
             if (activeId != LOCAL_ID) refreshBrowse()
             refreshPluginMeta()
             refreshAccounts()
+            // The page enum is persisted but the catalogue is not: if the car
+            // was parked on 社区 before the process died, re-fetch on boot so
+            // the restored screen is not an empty list.
+            if (page == Page.COMMUNITY) loadCommunity()
 
             // One-time GitHub seeding runs AFTER first paint. A successful
             // install emits pluginInstalled, which afterPluginListChanged()
@@ -352,7 +364,9 @@ class MainViewModel : ViewModel() {
         return failures
     }
 
-    /** Consume a mygocar://install?repo=... link once the bridge is ready. */
+    /** Consume a mygocar://install or mygo-music://install-plugin?repo=...
+     *  link once the Go bridge is ready. Both schemes are parked by
+     *  MainActivity before this ViewModel exists. */
     private fun consumeInstallLink() {
         val repo = com.andy8401.mygo.car.bridge.InstallRequest.pendingRepo ?: return
         com.andy8401.mygo.car.bridge.InstallRequest.pendingRepo = null
@@ -820,10 +834,39 @@ class MainViewModel : ViewModel() {
                 Page.SETTINGS -> _ui.value = _ui.value.copy(settings = MusicRepository.appSettings())
                 Page.PLUGINS -> refreshPluginMeta()
                 Page.HOME -> refreshBrowse()
+                Page.COMMUNITY -> Unit // loadCommunity() is called by openCommunity()
                 else -> Unit
             }
         }
         persistUi()
+    }
+
+    /** Open the community catalogue. [from] is remembered so BACK returns to
+     *  whichever of 插件管理 / 设置 opened it. */
+    fun openCommunity(from: Page = Page.PLUGINS) {
+        _ui.value = _ui.value.copy(
+            page = Page.COMMUNITY,
+            communityFrom = from,
+            communityError = "",
+            maximized = false,
+            browseBackStack = emptyList()
+        )
+        loadCommunity()
+        persistUi()
+    }
+
+    /** Fetch and parse the upstream plugin page. Failures keep the last good
+     *  list on screen and show a retry hint instead of blanking the page. */
+    fun loadCommunity() = guarded.launch {
+        if (_ui.value.communityLoading) return@launch
+        _ui.value = _ui.value.copy(communityLoading = true, communityError = "")
+        val result = PluginCatalog.load()
+        _ui.value = _ui.value.copy(
+            communityLoading = false,
+            community = result.getOrDefault(_ui.value.community),
+            communityError = result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                ?: if (result.isFailure) "无法加载插件社区" else ""
+        )
     }
 
     /**

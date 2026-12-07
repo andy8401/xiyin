@@ -9,11 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -44,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +63,15 @@ import com.andy8401.mygo.car.ui.CarColors.SurfaceHigh
 import com.andy8401.mygo.car.ui.CarColors.Text
 import com.andy8401.mygo.car.ui.CarColors.TextMuted
 import kotlinx.coroutines.delay
+
+/** Shared artwork geometry: both player panes use the exact same 460dp cover. */
+private val PlayerCoverSize = 460.dp
+private val PlayerCoverRail = 520.dp
+/** Caption stack under the lyric cover: 24dp gap + 48sp title + 32sp artist. */
+private val LyricsCaptionBalance = 104.dp
+/** Lyric pane has a bottom dock (progress + transport) the queue pane lacks;
+ *  half of that 178dp dock shifts its cover down onto the queue cover's centre. */
+private val LyricsCoverYOffset = 89.dp
 
 /**
  * Player type scale for the 2560×1440 design canvas.
@@ -94,12 +102,13 @@ private val Placeholder = TextStyle(fontSize = 36.sp, lineHeight = 46.sp)
 /**
  * MUSE player, laid out for a landscape head unit:
  *
- *  - 播放队列: 520dp cover | track info + progress + transport | 560dp queue
- *  - 歌词:     420dp cover + a centred 80%-width lyric column, minimal transport
+ *  - 播放队列: 460dp cover in a 520dp rail | track info + progress + transport | 560dp queue
+ *  - 歌词:     460dp cover in the same 520dp rail + centred 80%-width lyric column
  *
- * Both panes use the same explicit type scale above and the same order of
- * cover size, so switching panes no longer jumps between a poster and a
- * thumbnail.
+ * Both panes use the same explicit type scale and the same cover geometry, so
+ * switching panes no longer jumps between a thumbnail and a poster. The cover
+ * itself stays centred in the content band; the lyric pane adds an equal
+ * 104dp counter-space above the artwork to offset its caption below.
  *
  * Both panes need the same two things the Go core deliberately does not own on
  * Android — the playback position (Media3 has it) and the lyrics (the plugin
@@ -206,15 +215,11 @@ private fun PlayerStage(
             Modifier.weight(1f).fillMaxWidth().padding(top = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Cover, info and queue now share one deliberate scale: a 520dp
-            // artwork column, a flexible info column and a 560dp queue panel.
-            // Previously the cover took 1.1 weight (~930dp) while the queue
-            // was a fixed 300dp, so the queue read as a thin afterthought.
-            // 520dp also keeps this cover close to the 420dp one on the lyrics
-            // pane, so switching panes no longer jumps between a thumbnail
-            // and a poster.
-            Box(Modifier.width(520.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                CoverImageFill(name, Modifier.fillMaxWidth(0.9f).aspectRatio(1f),
+            // Same 520dp rail and 460dp artwork as the lyrics pane. The cover
+            // is centred in a full-height box, so its centre is the exact
+            // geometric centre of the content band on this page too.
+            Box(Modifier.width(PlayerCoverRail).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                CoverImageFill(name, Modifier.size(PlayerCoverSize),
                     imageUrl = player.currentTrack?.imageUrl ?: "")
             }
             Spacer(Modifier.width(36.dp))
@@ -373,7 +378,7 @@ private fun LyricsStage(
 ) {
     Column(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Espresso, Ink)))
+            .background(Background)
             .statusBarsPadding().padding(horizontal = 32.dp, vertical = 12.dp)
     ) {
         PaneSwitch(ui, vm)
@@ -382,19 +387,26 @@ private fun LyricsStage(
             Modifier.weight(1f).fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // The lyrics pane used a 180dp thumbnail next to a 2200dp-wide
-            // lyric column. Widen the artwork to 420dp (the same order of
-            // magnitude as the queue pane's 520dp column) and centre the
-            // whole group vertically, so the two panes feel like one player.
-            Column(Modifier.width(420.dp)) {
-                CoverImageFill(name, Modifier.fillMaxWidth().aspectRatio(1f),
-                    imageUrl = player.currentTrack?.imageUrl ?: "")
-                Spacer(Modifier.height(24.dp))
-                Text(name, style = LyricsCoverTitle, color = Paper,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(player.currentTrack?.artistText ?: "",
-                    style = LyricsCoverArtist, color = TextMuted,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Same rail/cover geometry as the queue pane. The caption under
+            // the artwork is offset by an equal 104dp space above it, so the
+            // 460dp cover itself stays centred in this column; the 89dp Y
+            // offset then compensates for this pane's bottom progress/transport
+            // dock, putting the cover on the exact same y as the queue pane.
+            Box(Modifier.width(PlayerCoverRail).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.offset(y = LyricsCoverYOffset)
+                ) {
+                    Spacer(Modifier.height(LyricsCaptionBalance))
+                    CoverImageFill(name, Modifier.size(PlayerCoverSize),
+                        imageUrl = player.currentTrack?.imageUrl ?: "")
+                    Spacer(Modifier.height(24.dp))
+                    Text(name, style = LyricsCoverTitle, color = Paper,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(player.currentTrack?.artistText ?: "",
+                        style = LyricsCoverArtist, color = TextMuted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Spacer(Modifier.width(56.dp))
             Box(Modifier.weight(1f).fillMaxHeight()) {

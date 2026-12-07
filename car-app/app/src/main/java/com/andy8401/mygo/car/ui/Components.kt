@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -211,6 +213,14 @@ fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = 
     }
 }
 
+/**
+ * Track-list typography on the 2560×1440 canvas. Material's phone-sized
+ * bodyLarge/bodyMedium defaults (21/17sp) were unreadable from the driver's
+ * seat once a playlist had a full list of songs.
+ */
+private val TrackRowTitle = TextStyle(fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Medium)
+private val TrackRowArtist = TextStyle(fontSize = 24.sp, lineHeight = 32.sp)
+
 @Composable
 fun TrackRow(
     track: Track,
@@ -221,14 +231,14 @@ fun TrackRow(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().height(80.dp).clickable { onClick() }.padding(horizontal = 4.dp)
+        modifier = Modifier.fillMaxWidth().height(112.dp).clickable { onClick() }.padding(horizontal = 4.dp)
     ) {
-        CoverImage(track.name, 60, imageUrl = track.imageUrl)
-        Spacer(Modifier.width(12.dp))
+        CoverImage(track.name, 88, imageUrl = track.imageUrl)
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(track.name, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 21.sp),
+            Text(track.name, style = TrackRowTitle,
                 color = if (playing) Cyan else Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artistText, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 17.sp),
+            Text(track.artistText, style = TrackRowArtist,
                 color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (onFavorite != null) {
@@ -277,13 +287,22 @@ private fun PlayBadge(modifier: Modifier = Modifier, label: String, onClick: () 
     }
 }
 
-/** Height of one cover tile, artwork included. Callers size the strip to this
- *  so a short toolbar cannot squash the tile into a sliver.
+/** Height of one cover tile, artwork + two-line caption. Callers size the strip
+ *  to this so a short toolbar cannot squash the tile into a sliver.
  *
- *  Sized for a 411dp-tall head-unit window: at 136dp the tile ate a third of
- *  the result area and pushed its own caption under the bottom bar. */
-val TileHeight = 116.dp
-const val TileCover = 88
+ *  Search results are the only user of [TileItem] and they carry album / show
+ *  names that run 15+ characters ("陶喆Love Can就是爱你演唱会香港场"). At the old
+ *  116dp/120dp/one-line size those names were chopped to "陶喆…" — unreadable
+ *  from the driver's seat. The tile is now 220dp wide with a 168dp artwork and
+ *  a two-line caption, so a full album name survives without an ellipsis. */
+val TileHeight = 300.dp
+const val TileCover = 168
+const val TileWidth = 220
+
+/** Caption inside a search tile — deliberately two lines with generous leading
+ *  so a wrapped title still reads as a title rather than a wall of text. */
+private val TileTitle = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
+private val TileSubtitle = TextStyle(fontSize = 18.sp, lineHeight = 24.sp)
 
 @Composable
 fun TileItem(
@@ -297,10 +316,11 @@ fun TileItem(
     Box {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.width(120.dp).height(TileHeight).clickable { onClick() }.padding(4.dp)
+            modifier = Modifier.width(TileWidth.dp).height(TileHeight).clickable { onClick() }
+                .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
             // Wrap the cover so ▶ pins to the artwork, not to the caption
-            // that sits below it. size() inside CoverImage still claims 88dp.
+            // that sits below it. size() inside CoverImage still claims 168dp.
             Box(Modifier.height(TileCover.dp)) {
                 CoverImage(item.title, TileCover, imageUrl = item.imageUrl)
                 if (onPlay != null) {
@@ -310,12 +330,15 @@ fun TileItem(
                     )
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            Text(item.title, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 19.sp),
-                color = Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(10.dp))
+            // Two lines, not one: an album name that wraps is still legible,
+            // whereas "ZUMBA L…" is a riddle. Ellipsis stays as a last resort
+            // for absurdly long names only.
+            Text(item.title, style = TileTitle,
+                color = Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (item.subtitle.isNotBlank()) {
-                Text(item.subtitle, style = MaterialTheme.typography.bodySmall.copy(fontSize = 15.sp),
-                    color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.subtitle, style = TileSubtitle,
+                    color = TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         if (onFavorite != null) {

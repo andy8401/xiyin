@@ -89,10 +89,20 @@ class MainActivity : ComponentActivity() {
         handleInstallIntent(intent)
     }
 
-    /** mygocar://install?repo=owner/repo — parked for the UI to consume. */
+    /**
+     * Plugin install deep links, parked for the UI to consume:
+     *  - mygocar://install?repo=owner/repo (our own / QR code links)
+     *  - mygo-music://install-plugin?repo=owner/repo (upstream community page)
+     */
     private fun handleInstallIntent(intent: Intent) {
         val uri: Uri = intent.data ?: return
-        if (!"mygocar".equals(uri.scheme, ignoreCase = true)) return
+        val scheme = uri.scheme ?: return
+        val host = uri.host.orEmpty()
+        val ours = scheme.equals("mygocar", ignoreCase = true) &&
+            host.equals("install", ignoreCase = true)
+        val upstream = scheme.equals("mygo-music", ignoreCase = true) &&
+            host.equals("install-plugin", ignoreCase = true)
+        if (!ours && !upstream) return
         val repo = uri.getQueryParameter("repo")
         if (repo.isNullOrBlank()) {
             InstallRequest.report("安装链接缺少 repo 参数")

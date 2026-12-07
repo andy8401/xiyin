@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -112,6 +113,32 @@ fun PluginManagerContent(ui: MainViewModel.UiState, vm: MainViewModel, modifier:
         }
         if (ui.busy.isNotBlank()) {
             item { Text(ui.busy, color = Cyan, style = MaterialTheme.typography.bodyLarge) }
+        }
+        // Live community catalogue. Tapping a row there installs straight from
+        // its GitHub repo, so the driver never has to type owner/repo by hand.
+        item {
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(SurfaceHigh, RoundedCornerShape(14.dp))
+                    .clickable { vm.openCommunity(MainViewModel.Page.PLUGINS) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Filled.Public,
+                    contentDescription = "插件社区",
+                    tint = Cyan,
+                    modifier = Modifier.size(32.dp)
+                )
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text("插件社区 ›", color = Cyan, fontSize = 24.sp)
+                    Text(
+                        "浏览 MyGo Music 官方插件目录，点一下即可联网安装",
+                        color = TextMuted, fontSize = 18.sp
+                    )
+                }
+            }
         }
         item {
             Text(

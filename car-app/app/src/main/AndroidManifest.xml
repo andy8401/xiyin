@@ -39,6 +39,17 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="mygocar" android:host="install" />
             </intent-filter>
+
+            <!-- The upstream community directory links to
+                 mygo-music://install-plugin?repo=owner/repo. Accepting it here
+                 lets a browser / QR scan on the head unit install a plugin
+                 without opening the in-app catalogue first. -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="mygo-music" android:host="install-plugin" />
+            </intent-filter>
         </activity>
 
         <activity
